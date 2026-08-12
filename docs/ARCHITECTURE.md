@@ -95,6 +95,26 @@ The shape this avoids is the obvious one — fetch categories, then loop and fet
 
 Menu items soft-delete through `deleted_at`, and the filter lives in the repository rather than in callers. Order history references menu items with `ON DELETE RESTRICT`, so a hard delete would either fail against old orders or destroy the record of what was actually served. The tradeoff is that every read path must remember to exclude deleted rows, which is precisely why the exclusion is inside the repository and not something a caller can forget.
 
+## Staff writes
+
+`withTransaction` in `db/pool.js` takes a connection from the pool, begins, runs the callback, and commits or rolls back. Every multi-write operation goes through it. Services pass the transaction connection down to repository functions, which is why write repository functions take a `connection` as their first argument and read functions use the pool directly.
+
+### Keeping `search_text` correct
+
+Any write that can change what a restaurant is findable by rebuilds `search_text` and `is_pure_veg` inside the same transaction: item create, update, availability toggle, soft delete, and category delete because it cascades to items. Category renames do not, because category names are not part of the searchable surface.
+
+The rebuild reads the current rows and writes the string from Node rather than doing it in SQL. The obvious `GROUP_CONCAT` version silently truncates at `group_concat_max_len`, which defaults to 1024 bytes — around fifteen dish names. A search index that quietly drops the second half of every menu is worse than one that is obviously broken, so the assembly happens where there is no limit to forget about.
+
+### Tenant scoping
+
+Staff repository functions take `restaurantId` as their first argument and put it in the `WHERE` clause, including lookups by primary key. Where the row is not directly owned by a restaurant — a menu item belongs to a category which belongs to a restaurant — the query joins up to `categories` and filters there rather than trusting the caller to have checked.
+
+The result is that a wrong-tenant id produces zero affected rows, which surfaces as `404`. There is no code path where a tenant check was "already done earlier", because the check is in the query rather than in front of it.
+
+### `refresh_tokens.family_id`
+
+The specification lists `refresh_tokens` without a family column. Reuse detection needs one: revoking a single replayed token accomplishes nothing, because the attacker has already rotated it into a successor that is still valid. The family id survives rotation and gives a single key to revoke the entire chain descended from one login.
+
 ## Observability
 
 `requestId` middleware accepts an inbound `X-Request-Id` when the caller supplies one and generates a UUID otherwise, then echoes it on the response. Accepting the inbound value is what makes a trace continuous across a proxy or a frontend that already has a correlation id; the length cap stops an attacker writing arbitrary volume into every log line.

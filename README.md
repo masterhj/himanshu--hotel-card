@@ -68,8 +68,34 @@ MySQL runs with `--innodb-ft-min-token-size=2` so that short search tokens are i
 | `DB_POOL_SIZE` | `10` | Connection pool size, recorded with any benchmark |
 | `REDIS_PORT` | `6379` | Redis port published by Compose |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | Redis connection string |
+| `JWT_SECRET` | — | Required, at least 32 characters |
+| `ACCESS_TOKEN_TTL_MINUTES` | `15` | Access token lifetime |
+| `REFRESH_TOKEN_TTL_DAYS` | `7` | Refresh cookie lifetime |
+| `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origin allowlist |
+| `S3_BUCKET` | — | Optional; uploads return `503` when unset |
+| `S3_REGION` | — | Optional; required alongside `S3_BUCKET` |
 
 Every variable is validated by zod at boot. The process exits with a field-level report rather than starting in a broken state.
+
+## Staff accounts
+
+The seed creates three accounts per restaurant, one per role, all with the password `password123`:
+
+```
+owner@<restaurant-slug>.test
+waiter@<restaurant-slug>.test
+kitchen@<restaurant-slug>.test
+```
+
+Login is scoped to a restaurant, so the slug is part of the request:
+
+```
+curl -X POST localhost:4000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"restaurantSlug":"kebab-kothi","email":"owner@kebab-kothi.test","password":"password123"}'
+```
+
+These are development fixtures. Do not deploy the seed to anything public.
 
 ## Scripts
 

@@ -22,9 +22,34 @@ Every request is validated at the route boundary. Validation failures return `40
 |---|---|---|
 | `VALIDATION_ERROR` | 400 | A body, query or param failed its schema |
 | `INVALID_CURSOR` | 400 | The pagination cursor was not a token this API issued |
+| `UNKNOWN_ALLERGEN` | 400 | An allergen slug is not in the fixed set |
+| `UNAUTHENTICATED` | 401 | No access token was presented |
+| `INVALID_TOKEN` | 401 | The access token is malformed or expired |
+| `INVALID_CREDENTIALS` | 401 | Email or password did not match |
+| `NO_REFRESH_TOKEN` | 401 | No refresh cookie was sent |
+| `INVALID_REFRESH_TOKEN` | 401 | The refresh token is not recognised |
+| `REFRESH_TOKEN_REUSED` | 401 | A consumed refresh token was replayed; the family was revoked |
+| `REFRESH_TOKEN_EXPIRED` | 401 | The refresh token has passed its expiry |
+| `FORBIDDEN` | 403 | The role is not permitted this action |
 | `RESTAURANT_NOT_FOUND` | 404 | No active restaurant with that slug |
+| `CATEGORY_NOT_FOUND` | 404 | No such category in the caller's restaurant |
+| `MENU_ITEM_NOT_FOUND` | 404 | No such menu item in the caller's restaurant |
+| `MODIFIER_GROUP_NOT_FOUND` | 404 | No such modifier group in the caller's restaurant |
+| `TABLE_NOT_FOUND` | 404 | No such table in the caller's restaurant |
 | `NOT_FOUND` | 404 | No route matched |
+| `CATEGORY_EXISTS` | 409 | A category with that name already exists here |
+| `MODIFIER_GROUP_EXISTS` | 409 | A modifier group with that name already exists here |
+| `TABLE_LABEL_EXISTS` | 409 | A table with that label already exists here |
+| `UPLOAD_TOO_LARGE` | 413 | The declared upload exceeds 5 MB |
+| `RATE_LIMITED` | 429 | Too many requests in the window |
 | `INTERNAL_ERROR` | 500 | Unhandled failure |
+| `UPLOADS_NOT_CONFIGURED` | 503 | Object storage is not configured |
+
+## Authentication
+
+Staff endpoints take `Authorization: Bearer <accessToken>`. Access tokens last 15 minutes and carry the caller's restaurant and role.
+
+**The caller's `restaurantId` always comes from the token, never from the URL or body.** There is no path parameter for it on any staff endpoint. A request naming another restaurant's resource id returns `404`, because from that tenant's view the row does not exist.
 
 ## GET /health
 
@@ -170,3 +195,145 @@ No auth. The cuisine vocabulary for the discovery filter, with the number of act
   ]
 }
 ```
+
+## POST /api/auth/login
+
+No auth. Rate limited to 10 per IP per 15 minutes.
+
+```json
+{ "restaurantSlug": "kebab-kothi", "email": "owner@kebab-kothi.test", "password": "password123" }
+```
+
+Returns the access token and the signed-in user, and sets the refresh cookie.
+
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIs...",
+  "user": {
+    "id": 1, "restaurantId": 1, "name": "Priya Iyer",
+    "email": "owner@kebab-kothi.test", "role": "owner"
+  }
+}
+```
+
+`Set-Cookie: rc_refresh=...; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=604800`
+
+An unknown email and a wrong password return the identical `401 INVALID_CREDENTIALS` in the same amount of time.
+
+## POST /api/auth/refresh
+
+Auth by refresh cookie. Rate limited with login.
+
+Consumes the presented refresh token and issues a new one, returning a fresh access token and the same body shape as login.
+
+Replaying an already-consumed token revokes every token in that family and returns `401 REFRESH_TOKEN_REUSED`. Both the attacker and the legitimate client must sign in again.
+
+## POST /api/auth/logout
+
+Auth by refresh cookie. Revokes the token family and clears the cookie. Returns `204`. Calling it without a cookie is not an error.
+
+## GET /api/auth/me
+
+Bearer auth, any role. Returns the current user in the shape above.
+
+## GET /api/staff/menu
+
+Bearer auth, any role. The caller's own menu, in the same shape as the guest menu endpoint.
+
+## Staff menu writes
+
+All under `/api/staff/menu`. Bearer auth. Owner only, except availability which is owner or kitchen.
+
+| Method | Path | Role | Body |
+|---|---|---|---|
+| POST | `/categories` | owner | `{ name, sortOrder? }` |
+| PATCH | `/categories/:id` | owner | `{ name, sortOrder? }` |
+| DELETE | `/categories/:id` | owner | — |
+| POST | `/items` | owner | item body |
+| PATCH | `/items/:id` | owner | item body |
+| PATCH | `/items/:id/availability` | owner, kitchen | `{ isAvailable }` |
+| DELETE | `/items/:id` | owner | — |
+| GET | `/modifier-groups` | owner | — |
+| POST | `/modifier-groups` | owner | group body |
+| PATCH | `/modifier-groups/:id` | owner | group body |
+| DELETE | `/modifier-groups/:id` | owner | — |
+
+Item body:
+
+```json
+{
+  "categoryId": 812,
+  "name": "Galouti Kebab",
+  "description": "Minced mutton kebabs with warm sheermal.",
+  "pricePaise": 34000,
+  "imageKey": null,
+  "isVeg": false,
+  "spiceLevel": 2,
+  "prepMinutes": 20,
+  "isAvailable": true,
+  "sortOrder": 0,
+  "allergens": ["gluten", "dairy"]
+}
+```
+
+`allergens` is a list of slugs from the fixed set and replaces the item's existing tags wholesale. An unrecognised slug returns `400 UNKNOWN_ALLERGEN` and nothing is written.
+
+Deleting an item is a soft delete. It disappears from every menu response but stays referenced by past orders.
+
+Modifier group body:
+
+```json
+{
+  "name": "Portion",
+  "minSelect": 1,
+  "maxSelect": 1,
+  "modifiers": [
+    { "name": "Full portion", "priceDeltaPaise": 0 },
+    { "name": "Half portion", "priceDeltaPaise": -6000 }
+  ]
+}
+```
+
+`modifiers` replaces the group's modifiers wholesale. `maxSelect` below `minSelect` is rejected.
+
+Any write that changes item names or availability rebuilds that restaurant's search index in the same transaction.
+
+## Staff tables
+
+All under `/api/staff/tables`. Bearer auth.
+
+| Method | Path | Role | Body |
+|---|---|---|---|
+| GET | `/` | any | — |
+| POST | `/` | owner | `{ label, seats }` |
+| PATCH | `/:id` | owner | `{ label, seats }` |
+| DELETE | `/:id` | owner | — |
+| POST | `/:id/qr` | owner | — |
+
+```json
+{ "id": 14, "label": "T7", "seats": 4, "qrToken": "3kQ9pLm2XtVb7nRs1YwZeA", "status": "free" }
+```
+
+`POST /:id/qr` issues a new token and invalidates the old one immediately. Any printed code for that table stops working.
+
+Labels are unique per restaurant; a duplicate returns `409 TABLE_LABEL_EXISTS`.
+
+## POST /api/staff/uploads
+
+Bearer auth, owner only. Returns a presigned S3 `PUT` URL.
+
+```json
+{ "purpose": "menu-item", "contentType": "image/png", "contentLength": 204800 }
+```
+
+```json
+{
+  "url": "https://bucket.s3.region.amazonaws.com/menu-item/1/9f2c...png?X-Amz-Signature=...",
+  "key": "menu-item/1/9f2c1d84-....png",
+  "expiresInSeconds": 300
+}
+```
+
+`purpose` is `menu-item` or `restaurant-cover`. The key is generated server-side; clients cannot choose it. The content type and length are bound into the signature. Store the returned `key` on the item or restaurant after the upload succeeds.
+
+Returns `503 UPLOADS_NOT_CONFIGURED` when `S3_BUCKET` and `S3_REGION` are unset.
