@@ -8,6 +8,9 @@ Two surfaces, one API: a public guest experience with no login for browsing, and
 
 | Layer | Choice |
 |---|---|
+| Web frontend | React 19, Vite, TypeScript, Bootstrap 5 with a custom SCSS theme |
+| Client state | Context and `useReducer` for the cart, TanStack Query for server state |
+| Realtime | Socket.io, staff scoped to their restaurant and guests to their table |
 | Backend | Node.js 20, Express 5, JavaScript |
 | Database | MySQL 8, raw `mysql2/promise`, no ORM |
 | Migrations | Numbered `.sql` files, forward-only, checksummed |
@@ -18,7 +21,7 @@ Two surfaces, one API: a public guest experience with no login for browsing, and
 | Local infra | Docker Compose (MySQL + Redis) |
 | CI | GitHub Actions |
 
-Web frontend (React, Vite, TypeScript, Bootstrap 5), realtime (Socket.io), the AI menu assistant and the Expo guest app land in later milestones.
+The AI menu assistant and the Expo guest app land in later milestones.
 
 ## Prerequisites
 
@@ -48,8 +51,14 @@ Web frontend (React, Vite, TypeScript, Bootstrap 5), realtime (Socket.io), the A
    ```
    npm run dev
    ```
+6. In a second terminal, start the web app:
+   ```
+   npm run dev:web
+   ```
 
-The API listens on `http://localhost:4000`. `GET /health` reports the status and latency of both dependencies.
+The API listens on `http://localhost:4000` and the web app on `http://localhost:5173`. The dev server proxies `/api` and `/socket.io` to the API, so no CORS setup is needed locally. `GET /health` reports the status and latency of both dependencies.
+
+To try the guest flow, sign in as staff, open the Tables page, seat a table, and open the guest link shown on that table's card.
 
 MySQL runs with `--innodb-ft-min-token-size=2` so that short search tokens are indexed. This is a server-level setting applied by Compose; if you point the app at your own MySQL instance you must set it yourself and restart the server, or fulltext search will silently ignore two-character tokens.
 
@@ -103,10 +112,12 @@ These are development fixtures. Do not deploy the seed to anything public.
 | Script | Does |
 |---|---|
 | `npm run dev` | Start the API with `node --watch` |
+| `npm run dev:web` | Start the Vite dev server |
 | `npm start` | Start the API |
 | `npm run migrate` | Apply pending migrations |
 | `npm run seed` | Truncate and reseed, idempotent |
-| `npm test` | Run the Vitest suite |
+| `npm run build:web` | Type check and build the web bundle |
+| `npm test` | Run the server and web test suites |
 | `npm run lint` | Run eslint across the workspace |
 
 ## Documentation

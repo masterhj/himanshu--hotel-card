@@ -177,6 +177,34 @@ Events are emitted after the transaction commits, never inside it. Emitting insi
 
 Rooms are the isolation boundary. A staff socket must present a valid access token and joins only `restaurant:{id}` from its verified claims. A guest socket joins only `session:{id}`. A socket presenting neither joins nothing, which is tested by asserting silence rather than by inspecting internal state.
 
+## Web client
+
+### The session id is the route
+
+There is no client-side store holding "which table am I at". `/t/:qrToken` resolves the code and redirects to `/s/:sessionId`, and every guest screen lives under that path.
+
+The session is therefore recoverable from the URL alone. A guest can reload, share the link with the person across the table, or come back from a locked phone and land in the same place, with no state to rehydrate and nothing to go stale. The cart is the only guest state that is genuinely local, and it is the only thing persisted.
+
+### Cart
+
+The cart is a pure reducer in `state/cartReducer.ts` with no React in it, which is why it can be tested exhaustively without rendering anything.
+
+Lines are identified by a derived key of `menuItemId | sorted modifier ids | trimmed note`. Sorting the ids matters: two guests adding the same dish with the same two modifiers in a different order are ordering the same thing, and without sorting they would produce two lines. Editing a note re-keys the line, and if that collides with a line that already exists the two merge rather than leaving a duplicate.
+
+Cart updates are local and synchronous, so they are optimistic by construction — there is no server round trip to roll back. The failure that does need handling is order submission, which surfaces the server's own message rather than a generic one.
+
+`toOrderItems` is the only path from cart to request body, and it emits ids, quantities, notes and modifier ids. There is no code path that could put a price in an order request, which is the client half of the price-integrity rule.
+
+### Idempotency across retries
+
+The cart page holds one idempotency key per submission attempt in a ref, and only replaces it after a success. A guest who taps "Place order" twice on a slow connection, or whose request times out and retries, sends the same key both times and gets the same order back.
+
+### Reconciling on reconnect
+
+Socket events invalidate TanStack Query caches rather than patching state directly, so the screen re-reads from the API instead of trusting the payload it happened to receive. The manager's `reconnect` event triggers the same invalidation, which is what makes a dropped connection self-heal — the client refetches rather than assuming it missed nothing.
+
+The staff board also polls every 30 seconds. That is deliberate belt and braces: sockets carry the fast path, and the poll means a board left open behind a flaky proxy still converges.
+
 ## Observability
 
 `requestId` middleware accepts an inbound `X-Request-Id` when the caller supplies one and generates a UUID otherwise, then echoes it on the response. Accepting the inbound value is what makes a trace continuous across a proxy or a frontend that already has a correlation id; the length cap stops an attacker writing arbitrary volume into every log line.
