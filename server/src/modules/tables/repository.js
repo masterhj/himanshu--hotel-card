@@ -7,15 +7,17 @@ function mapTable(row) {
     seats: row.seats,
     qrToken: row.qr_token,
     status: row.status,
+    openSessionId: row.open_session_id ?? null,
   };
 }
 
 export async function findAll(restaurantId) {
   const [rows] = await pool.query(
-    `SELECT id, label, seats, qr_token, status
-       FROM dining_tables
-      WHERE restaurant_id = ?
-      ORDER BY label`,
+    `SELECT t.id, t.label, t.seats, t.qr_token, t.status, s.id AS open_session_id
+       FROM dining_tables t
+       LEFT JOIN dining_sessions s ON s.open_table_id = t.id
+      WHERE t.restaurant_id = ?
+      ORDER BY t.label`,
     [restaurantId],
   );
 
