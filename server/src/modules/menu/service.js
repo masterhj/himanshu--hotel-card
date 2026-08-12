@@ -33,6 +33,10 @@ export async function getMenu(slug) {
     throw new AppError(404, 'RESTAURANT_NOT_FOUND', `No restaurant with slug ${slug}`);
   }
 
+  return assembleMenu(restaurantId);
+}
+
+export async function assembleMenu(restaurantId) {
   const categories = await repository.findCategories(restaurantId);
   const items = await repository.findItems(categories.map((category) => category.id));
   const itemIds = items.map((item) => item.id);
