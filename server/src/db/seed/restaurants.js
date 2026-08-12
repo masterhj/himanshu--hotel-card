@@ -21,6 +21,23 @@ export const cuisines = [
   { name: 'Coastal', slug: 'coastal' },
 ];
 
+export const pureVegRestaurants = new Set([
+  'Dakshin Tiffin Room',
+  'Gully Chaat Co.',
+  'Rasoi 47',
+  'Udupi Morning',
+  "Anna's Idli Corner",
+  'Namkeen & Co.',
+  'Rajwadi Thali Ghar',
+  'Sindhi Sabzi Mandi',
+  'Aloo Anarkali',
+  'Chai Patti Junction',
+  'Poriyal House',
+  'Sirsa Sweets & Snacks',
+  'Bhoj Bandi',
+  'Paan Patti Cafe',
+]);
+
 export const restaurants = [
   { name: 'Kebab Kothi', city: 'Delhi', priceBand: 2, cuisines: ['mughlai', 'north-indian'],
     description: 'Charcoal seekh and galouti kebabs off a family recipe, served with warm sheermal from the same grill.' },
