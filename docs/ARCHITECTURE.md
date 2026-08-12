@@ -67,6 +67,34 @@ The `id` tiebreaker is required, not cosmetic: `rating_avg` is not unique, and w
 
 Cuisines are attached to a page of restaurants in one additional query keyed by the page's ids, not one query per restaurant.
 
+### Fulltext query shaping
+
+User input is never passed to `AGAINST` as typed. Boolean-mode operators (`+ - > < ( ) ~ * " @`) are stripped, tokens shorter than two characters are dropped to match `innodb_ft_min_token_size`, and the survivors are rebuilt as `+token*`.
+
+Two things fall out of this. A stray `+` or `~` in a search box would otherwise be a syntax error rather than a search, and the rebuild gives AND-across-tokens with prefix matching, which is what a user typing "chick bir" expects. If nothing survives tokenising, the search filter is dropped rather than applied as an empty match.
+
+### `is_pure_veg`
+
+Whether a restaurant is pure vegetarian is derivable by asking whether any of its menu items is non-vegetarian, and it is denormalized onto `restaurants` anyway.
+
+The discovery filter has to answer it for every candidate row before paging. Computing it live means a `NOT EXISTS` correlated against `menu_items` through `categories` on each row, which cannot be index-ordered alongside the rating sort. As a stored column it is an equality predicate that sits in `idx_restaurants_pure_veg (is_active, is_pure_veg, rating_avg DESC, id)` ahead of the sort columns, so the filtered query keeps the same index-ordered shape as the unfiltered one.
+
+It is written from the menu, in the same transaction as any menu write that could change it.
+
+Two discovery indexes exist rather than one. A composite index only serves queries that constrain a prefix of its columns, so an index led by `(is_active, is_pure_veg, ...)` cannot supply sort order when `is_pure_veg` is unconstrained — MySQL would have to filesort the unfiltered listing, which is the common case. The unfiltered and veg-filtered listings are different access patterns and get one index each.
+
+## Menu assembly
+
+A menu is four queries regardless of how many items it has: categories for the restaurant, items for those categories, allergens for those items, and modifier groups joined to their modifiers for those items. The service stitches them together in memory by id.
+
+The shape this avoids is the obvious one — fetch categories, then loop and fetch items per category, then loop again for each item's modifiers. On a forty-item menu that is over eighty round trips for a page that every guest loads first, and it degrades linearly with menu size, which is exactly the wrong direction.
+
+`modifier_groups` hangs off `restaurant_id`, not off the item. A restaurant defines "Portion" or "Add-ons" once and attaches it to many items through `menu_item_modifier_groups`. Renaming a group or repricing a modifier is then one write rather than one write per item that happens to carry a copy.
+
+`modifiers.price_delta_paise` is a signed `INT` because a modifier can reduce the price — a half portion is `-6000`. Every other money column is unsigned; this one cannot be.
+
+Menu items soft-delete through `deleted_at`, and the filter lives in the repository rather than in callers. Order history references menu items with `ON DELETE RESTRICT`, so a hard delete would either fail against old orders or destroy the record of what was actually served. The tradeoff is that every read path must remember to exclude deleted rows, which is precisely why the exclusion is inside the repository and not something a caller can forget.
+
 ## Observability
 
 `requestId` middleware accepts an inbound `X-Request-Id` when the caller supplies one and generates a UUID otherwise, then echoes it on the response. Accepting the inbound value is what makes a trace continuous across a proxy or a frontend that already has a correlation id; the length cap stops an attacker writing arbitrary volume into every log line.
