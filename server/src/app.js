@@ -15,6 +15,7 @@ import { staffTableRoutes } from './modules/tables/routes.js';
 import { uploadRoutes } from './modules/uploads/routes.js';
 import { guestSessionRoutes, staffOrderRoutes } from './modules/orders/routes.js';
 import { sessionRoutes, staffSessionRoutes, tableTokenRoutes } from './modules/sessions/routes.js';
+import { restaurantReviewRoutes, sessionReviewRoutes } from './modules/reviews/routes.js';
 
 export function createApp() {
   const app = express();
@@ -31,9 +32,11 @@ export function createApp() {
   app.use('/health', healthRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/restaurants/:slug/menu', menuRoutes);
+  app.use('/api/restaurants/:slug/reviews', restaurantReviewRoutes);
   app.use('/api/restaurants', restaurantRoutes);
   app.use('/api/cuisines', cuisineRoutes);
   app.use('/api/tables', tableTokenRoutes);
+  app.use('/api/sessions/:sessionId/review', sessionReviewRoutes);
   app.use('/api/sessions/:sessionId', guestSessionRoutes);
   app.use('/api/sessions', sessionRoutes);
   app.use('/api/staff/menu', staffMenuRoutes);
