@@ -13,6 +13,22 @@ export const pool = mysql.createPool({
   decimalNumbers: true,
 });
 
+export async function withTransaction(run) {
+  const connection = await pool.getConnection();
+
+  try {
+    await connection.beginTransaction();
+    const result = await run(connection);
+    await connection.commit();
+    return result;
+  } catch (err) {
+    await connection.rollback();
+    throw err;
+  } finally {
+    connection.release();
+  }
+}
+
 export async function closePool() {
   await pool.end();
 }
