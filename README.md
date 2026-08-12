@@ -1,0 +1,89 @@
+# Restaurant Controller
+
+A restaurant discovery and dine-in ordering platform. Guests browse restaurants, scan a table QR to join that table's session, order from a digital menu with modifiers, and track the order to the bill. Staff work a live order board scoped to their own restaurant, manage the menu and tables, and see the day's numbers.
+
+Two surfaces, one API: a public guest experience with no login for browsing, and an authenticated staff console with `owner`, `waiter` and `kitchen` roles.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Backend | Node.js 20, Express 5, JavaScript |
+| Database | MySQL 8, raw `mysql2/promise`, no ORM |
+| Migrations | Numbered `.sql` files, forward-only, checksummed |
+| Cache | Redis 7 (`ioredis`) |
+| Validation | `zod` at every route boundary and at boot |
+| Logging | `pino`, structured JSON in production |
+| Tests | Vitest + Supertest against a real MySQL schema |
+| Local infra | Docker Compose (MySQL + Redis) |
+| CI | GitHub Actions |
+
+Web frontend (React, Vite, TypeScript, Bootstrap 5), realtime (Socket.io), the AI menu assistant and the Expo guest app land in later milestones.
+
+## Prerequisites
+
+- Node.js 20.19 or newer
+- Docker with Compose
+
+## Setup
+
+1. Clone the repository and install dependencies:
+   ```
+   npm install
+   ```
+2. Create your environment file:
+   ```
+   cp .env.example .env
+   ```
+3. Start MySQL and Redis:
+   ```
+   docker compose up -d
+   ```
+4. Create the schema and load seed data:
+   ```
+   npm run migrate
+   npm run seed
+   ```
+5. Start the API:
+   ```
+   npm run dev
+   ```
+
+The API listens on `http://localhost:4000`. `GET /health` reports the status and latency of both dependencies.
+
+MySQL runs with `--innodb-ft-min-token-size=2` so that short search tokens are indexed. This is a server-level setting applied by Compose; if you point the app at your own MySQL instance you must set it yourself and restart the server, or fulltext search will silently ignore two-character tokens.
+
+## Environment
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NODE_ENV` | `development` | `development`, `test` or `production` |
+| `PORT` | `4000` | API listen port |
+| `LOG_LEVEL` | `info` | pino level, `silent` in tests |
+| `DB_HOST` | `127.0.0.1` | MySQL host |
+| `DB_PORT` | `3307` | MySQL port, mapped by Compose to avoid clashing with a local 3306 |
+| `DB_USER` | `root` | MySQL user |
+| `DB_PASSWORD` | `restaurant` | MySQL password |
+| `DB_NAME` | `restaurant_controller` | Schema name, `restaurant_controller_test` under test |
+| `DB_POOL_SIZE` | `10` | Connection pool size, recorded with any benchmark |
+| `REDIS_PORT` | `6379` | Redis port published by Compose |
+| `REDIS_URL` | `redis://127.0.0.1:6379` | Redis connection string |
+
+Every variable is validated by zod at boot. The process exits with a field-level report rather than starting in a broken state.
+
+## Scripts
+
+| Script | Does |
+|---|---|
+| `npm run dev` | Start the API with `node --watch` |
+| `npm start` | Start the API |
+| `npm run migrate` | Apply pending migrations |
+| `npm run seed` | Truncate and reseed, idempotent |
+| `npm test` | Run the Vitest suite |
+| `npm run lint` | Run eslint across the workspace |
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layering, schema decisions and the reasoning behind the non-obvious ones
+- [`BUILD.md`](BUILD.md) — the full specification this repository is built against
+- [`CLAUDE.md`](CLAUDE.md) — working rules for anyone, human or agent, editing this codebase
