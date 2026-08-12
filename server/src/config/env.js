@@ -25,6 +25,8 @@ const schema = z.object({
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
 
+  TAX_RATE_BPS: z.coerce.number().int().min(0).max(5000).default(500),
+
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')

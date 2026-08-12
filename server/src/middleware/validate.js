@@ -1,6 +1,6 @@
 import { AppError } from '../lib/AppError.js';
 
-const SOURCES = ['body', 'query', 'params'];
+const SOURCES = ['body', 'query', 'params', 'headers'];
 
 export function validate(schemas) {
   return (req, _res, next) => {
