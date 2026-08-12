@@ -13,6 +13,8 @@ import { staffMenuRoutes } from './modules/menu/staffRoutes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { staffTableRoutes } from './modules/tables/routes.js';
 import { uploadRoutes } from './modules/uploads/routes.js';
+import { guestSessionRoutes, staffOrderRoutes } from './modules/orders/routes.js';
+import { sessionRoutes, staffSessionRoutes, tableTokenRoutes } from './modules/sessions/routes.js';
 
 export function createApp() {
   const app = express();
@@ -31,8 +33,13 @@ export function createApp() {
   app.use('/api/restaurants/:slug/menu', menuRoutes);
   app.use('/api/restaurants', restaurantRoutes);
   app.use('/api/cuisines', cuisineRoutes);
+  app.use('/api/tables', tableTokenRoutes);
+  app.use('/api/sessions/:sessionId', guestSessionRoutes);
+  app.use('/api/sessions', sessionRoutes);
   app.use('/api/staff/menu', staffMenuRoutes);
   app.use('/api/staff/tables', staffTableRoutes);
+  app.use('/api/staff/sessions', staffSessionRoutes);
+  app.use('/api/staff/orders', staffOrderRoutes);
   app.use('/api/staff/uploads', uploadRoutes);
 
   app.use(notFound);

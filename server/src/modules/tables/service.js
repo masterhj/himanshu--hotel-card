@@ -40,7 +40,17 @@ export async function updateTable(restaurantId, tableId, { label, seats }) {
 
 export async function deleteTable(restaurantId, tableId) {
   await requireTable(restaurantId, tableId);
-  await repository.remove(restaurantId, tableId);
+
+  await repository.remove(restaurantId, tableId).catch((err) => {
+    if (err.code === 'ER_ROW_IS_REFERENCED_2') {
+      throw new AppError(
+        409,
+        'TABLE_HAS_HISTORY',
+        'This table has dining sessions recorded against it and cannot be deleted',
+      );
+    }
+    throw err;
+  });
 }
 
 export async function rotateQrToken(restaurantId, tableId) {
