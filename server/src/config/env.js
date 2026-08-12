@@ -20,6 +20,24 @@ const schema = z.object({
   DB_POOL_SIZE: z.coerce.number().int().positive().default(10),
 
   REDIS_URL: z.url(),
+
+  JWT_SECRET: z.string().min(32),
+  ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
+
+  CORS_ORIGINS: z
+    .string()
+    .default('http://localhost:5173')
+    .transform((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean)),
+
+  S3_BUCKET: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
+  S3_REGION: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -32,3 +50,4 @@ if (!parsed.success) {
 
 export const env = parsed.data;
 export const isProduction = env.NODE_ENV === 'production';
+export const isUploadConfigured = Boolean(env.S3_BUCKET && env.S3_REGION);
