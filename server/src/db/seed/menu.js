@@ -45,9 +45,16 @@ const GROUPS_BY_CATEGORY = {
   Breads: ['Add-ons'],
 };
 
+const HALF_PORTION_MIN_BASE = 15000;
+
 function groupsFor(dish) {
   const names = GROUPS_BY_CATEGORY[dish.category] ?? [];
-  return names.filter((name) => name !== 'Spice level' || dish.spice > 0);
+
+  return names.filter((name) => {
+    if (name === 'Spice level') return dish.spice > 0;
+    if (name === 'Portion') return dish.base >= HALF_PORTION_MIN_BASE;
+    return true;
+  });
 }
 
 function priceFor(random, dish, priceBand) {

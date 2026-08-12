@@ -7,11 +7,18 @@ import { cuisines, restaurants, pureVegRestaurants } from './restaurants.js';
 import { allergens } from './dishes.js';
 import { buildMenus, modifierGroups } from './menu.js';
 import { buildStaffRows, buildTableRows, SEED_PASSWORD } from './staff.js';
+import { buildHistory } from './orders.js';
+import { env } from '../../config/env.js';
 
 const SEED = 20240915;
 const BCRYPT_COST = 12;
 
 const TABLES_IN_DELETE_ORDER = [
+  'reviews',
+  'order_item_modifiers',
+  'order_items',
+  'orders',
+  'dining_sessions',
   'refresh_tokens',
   'staff_users',
   'dining_tables',
@@ -83,8 +90,6 @@ function buildRestaurantRows(random, cuisineNameBySlug, menuBySlug) {
       'Asia/Kolkata',
       restaurant.priceBand,
       menu.isPureVeg ? 1 : 0,
-      Number((3.4 + random.next() * 1.5).toFixed(2)),
-      random.int(38, 940),
     ];
   });
 }
@@ -227,6 +232,191 @@ async function insertMenus(connection, menus, restaurantIdBySlug, allergenIdBySl
   return { categories: categoryRows.length, items: itemRows.length, modifiers: modifierRows.length };
 }
 
+async function insertInChunks(connection, sql, rows, size = 1000) {
+  for (let index = 0; index < rows.length; index += size) {
+    await connection.query(sql, [rows.slice(index, index + size)]);
+  }
+}
+
+async function loadHistoryContext(connection) {
+  const [tableRows] = await connection.query('SELECT id, restaurant_id FROM dining_tables');
+  const tablesByRestaurant = new Map();
+  for (const row of tableRows) {
+    if (!tablesByRestaurant.has(row.restaurant_id)) tablesByRestaurant.set(row.restaurant_id, []);
+    tablesByRestaurant.get(row.restaurant_id).push({ id: row.id });
+  }
+
+  const [itemRows] = await connection.query(
+    `SELECT mi.id, mi.name, mi.price_paise, cat.restaurant_id
+       FROM menu_items mi
+       JOIN categories cat ON cat.id = mi.category_id
+      WHERE mi.is_available = 1 AND mi.deleted_at IS NULL`,
+  );
+  const itemsByRestaurant = new Map();
+  for (const row of itemRows) {
+    if (!itemsByRestaurant.has(row.restaurant_id)) itemsByRestaurant.set(row.restaurant_id, []);
+    itemsByRestaurant.get(row.restaurant_id).push({
+      id: row.id,
+      name: row.name,
+      pricePaise: row.price_paise,
+    });
+  }
+
+  const [optionRows] = await connection.query(
+    `SELECT link.menu_item_id, g.id AS group_id, g.min_select, g.max_select,
+            m.id AS modifier_id, m.name AS modifier_name, m.price_delta_paise
+       FROM menu_item_modifier_groups link
+       JOIN modifier_groups g ON g.id = link.group_id
+       JOIN modifiers m ON m.group_id = g.id`,
+  );
+  const modifierOptionsByItem = new Map();
+  for (const row of optionRows) {
+    if (!modifierOptionsByItem.has(row.menu_item_id)) {
+      modifierOptionsByItem.set(row.menu_item_id, new Map());
+    }
+    const groups = modifierOptionsByItem.get(row.menu_item_id);
+    if (!groups.has(row.group_id)) {
+      groups.set(row.group_id, {
+        groupId: row.group_id,
+        minSelect: row.min_select,
+        maxSelect: row.max_select,
+        modifiers: [],
+      });
+    }
+    groups.get(row.group_id).modifiers.push({
+      id: row.modifier_id,
+      name: row.modifier_name,
+      priceDeltaPaise: row.price_delta_paise,
+    });
+  }
+
+  return {
+    tablesByRestaurant,
+    itemsByRestaurant,
+    modifierOptionsByItem: new Map(
+      [...modifierOptionsByItem].map(([itemId, groups]) => [itemId, [...groups.values()]]),
+    ),
+  };
+}
+
+async function insertHistory(connection, history) {
+  const { sessions, orders, reviews, openTableIds } = history;
+
+  await insertInChunks(
+    connection,
+    'INSERT INTO dining_sessions (table_id, opened_at, closed_at) VALUES ?',
+    sessions.map((session) => [session.tableId, session.openedAt, session.closedAt]),
+  );
+
+  const [sessionIdRows] = await connection.query('SELECT id FROM dining_sessions ORDER BY id');
+  const sessionIdByKey = new Map(sessions.map((session, index) => [session.key, sessionIdRows[index].id]));
+
+  await insertInChunks(
+    connection,
+    `INSERT INTO orders
+       (restaurant_id, session_id, status, subtotal_paise, tax_paise, tax_rate_bps, total_paise,
+        idempotency_key, placed_at, accepted_at, preparing_at, ready_at, served_at, cancelled_at, cancellation_reason)
+     VALUES ?`,
+    orders.map((order) => [
+      order.restaurantId,
+      sessionIdByKey.get(order.sessionKey),
+      order.status,
+      order.subtotalPaise,
+      order.taxPaise,
+      order.taxRateBps,
+      order.totalPaise,
+      order.key,
+      order.placedAt,
+      order.acceptedAt,
+      order.preparingAt,
+      order.readyAt,
+      order.servedAt,
+      order.cancelledAt,
+      order.cancellationReason,
+    ]),
+  );
+
+  const [orderIdRows] = await connection.query('SELECT id, idempotency_key FROM orders');
+  const orderIdByKey = new Map(orderIdRows.map((row) => [row.idempotency_key, row.id]));
+
+  const lineRows = orders.flatMap((order) =>
+    order.lines.map((line) => [
+      orderIdByKey.get(order.key),
+      line.menuItemId,
+      line.itemName,
+      line.quantity,
+      line.unitPricePaise,
+      line.note,
+    ]),
+  );
+  await insertInChunks(
+    connection,
+    'INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price_paise, note) VALUES ?',
+    lineRows,
+  );
+
+  const [orderItemRows] = await connection.query(
+    'SELECT id, order_id FROM order_items ORDER BY id',
+  );
+  const itemIdsByOrder = new Map();
+  for (const row of orderItemRows) {
+    if (!itemIdsByOrder.has(row.order_id)) itemIdsByOrder.set(row.order_id, []);
+    itemIdsByOrder.get(row.order_id).push(row.id);
+  }
+
+  const modifierRows = orders.flatMap((order) => {
+    const itemIds = itemIdsByOrder.get(orderIdByKey.get(order.key)) ?? [];
+    return order.lines.flatMap((line, index) =>
+      line.modifiers.map((modifier) => [
+        itemIds[index],
+        modifier.id,
+        modifier.name,
+        modifier.priceDeltaPaise,
+      ]),
+    );
+  });
+  if (modifierRows.length > 0) {
+    await insertInChunks(
+      connection,
+      'INSERT INTO order_item_modifiers (order_item_id, modifier_id, modifier_name, price_delta_paise) VALUES ?',
+      modifierRows,
+    );
+  }
+
+  await insertInChunks(
+    connection,
+    'INSERT INTO reviews (restaurant_id, session_id, rating, body, created_at) VALUES ?',
+    reviews.map((review) => [
+      review.restaurantId,
+      sessionIdByKey.get(review.sessionKey),
+      review.rating,
+      review.body,
+      review.createdAt,
+    ]),
+  );
+
+  await connection.query(
+    `UPDATE restaurants r
+       JOIN (SELECT restaurant_id, COUNT(*) AS total, AVG(rating) AS average
+               FROM reviews GROUP BY restaurant_id) agg ON agg.restaurant_id = r.id
+        SET r.rating_count = agg.total, r.rating_avg = ROUND(agg.average, 2)`,
+  );
+
+  if (openTableIds.length > 0) {
+    await connection.query('UPDATE dining_tables SET status = ? WHERE id IN (?)', [
+      'occupied',
+      openTableIds,
+    ]);
+  }
+
+  return {
+    sessions: sessions.length,
+    orders: orders.length,
+    orderItems: lineRows.length,
+    reviews: reviews.length,
+  };
+}
+
 export async function seed() {
   const random = createRandom(SEED);
   const connection = await pool.getConnection();
@@ -261,7 +451,7 @@ export async function seed() {
     await connection.query(
       `INSERT INTO restaurants
          (name, slug, description, search_text, address_line, city, lat, lng, phone,
-          timezone, price_band, is_pure_veg, rating_avg, rating_count)
+          timezone, price_band, is_pure_veg)
        VALUES ?`,
       [buildRestaurantRows(random, cuisineNameBySlug, menuBySlug)],
     );
@@ -304,6 +494,14 @@ export async function seed() {
       [tableRows],
     );
 
+    const historyContext = await loadHistoryContext(connection);
+    const history = buildHistory(random, {
+      restaurantIds: [...restaurantIdBySlug.values()],
+      ...historyContext,
+      taxRateBps: env.TAX_RATE_BPS,
+    });
+    const historyCounts = await insertHistory(connection, history);
+
     logger.info(
       {
         cuisines: cuisines.length,
@@ -315,6 +513,7 @@ export async function seed() {
         ...menuCounts,
         staffUsers: staffRows.length,
         diningTables: tableRows.length,
+        ...historyCounts,
       },
       'seed complete',
     );
