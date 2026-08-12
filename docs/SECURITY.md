@@ -62,7 +62,22 @@ Fixed-window counters in Redis. Auth endpoints are limited to 10 requests per IP
 
 The limiter fails closed: if Redis is unreachable the request errors rather than passing through unlimited. For an auth endpoint an outage that silently disables brute-force protection is worse than an outage that is visible, and `/health` reports Redis separately so the cause is not a mystery.
 
-Order creation and assistant limits arrive with those features.
+Order creation is limited to 40 orders per session per hour. The assistant limit arrives with that feature.
+
+## The guest surface
+
+Guests are not authenticated. Two identifiers carry all the authority on that side: the table QR token, and the session id it resolves to.
+
+Holding a session id lets you place orders on that session, read its orders, cancel your own `placed` orders, and read its bill. This is the same trust level as the QR code itself, and it is bounded deliberately:
+
+- A guest cannot open a session. Staff seat the table, so an order has nowhere to go unless someone is actually sitting there.
+- A guest cannot move an order past `cancelled`, and only while it is still `placed`.
+- Session ids are sequential and therefore guessable. The mitigation is not secrecy — it is that a closed session accepts nothing, and an open session belongs to a table with people at it who will notice food they did not order. Sequential ids are a real weakness of this design and are recorded as such below.
+- Guest sockets join `session:{id}` only. A guest cannot subscribe to a restaurant room, so one table never sees another's traffic. This is enforced in the socket handler and asserted by test.
+
+**Order totals are never client-supplied.** A request body containing any price-shaped key is rejected with `400 PRICE_NOT_ACCEPTED` rather than ignored. Prices are read from the database inside the creation transaction and snapshotted onto the order, so a tampered client cannot influence a bill even by racing a menu edit.
+
+Order creation requires an `Idempotency-Key`, which is a correctness control rather than a security one: guests place orders on flaky restaurant wifi and a retry after a timeout must not charge twice. The uniqueness is enforced by `UNIQUE(restaurant_id, idempotency_key)`, so two simultaneous retries cannot both win.
 
 ## QR tokens
 
@@ -98,3 +113,5 @@ These are not solved and are not claimed to be:
 - No email verification or password reset flow. Staff accounts are provisioned directly.
 - No audit log of staff actions. Menu and price changes are not attributed to a user.
 - Refresh token families are revoked but never pruned; expired rows accumulate until a cleanup job exists.
+- **Session ids are sequential integers.** Someone who guesses an open session id can order to that table and read its bill. The right fix is an opaque per-session token handed out by the QR resolution endpoint; it is not implemented.
+- A guest socket can join any `session:{id}` room it names, with the same consequence and the same fix.

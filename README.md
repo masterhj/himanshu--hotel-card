@@ -72,6 +72,7 @@ MySQL runs with `--innodb-ft-min-token-size=2` so that short search tokens are i
 | `ACCESS_TOKEN_TTL_MINUTES` | `15` | Access token lifetime |
 | `REFRESH_TOKEN_TTL_DAYS` | `7` | Refresh cookie lifetime |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origin allowlist |
+| `TAX_RATE_BPS` | `500` | Tax in basis points, snapshotted onto each order |
 | `S3_BUCKET` | — | Optional; uploads return `503` when unset |
 | `S3_REGION` | — | Optional; required alongside `S3_BUCKET` |
 

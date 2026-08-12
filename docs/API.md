@@ -337,3 +337,175 @@ Bearer auth, owner only. Returns a presigned S3 `PUT` URL.
 `purpose` is `menu-item` or `restaurant-cover`. The key is generated server-side; clients cannot choose it. The content type and length are bound into the signature. Store the returned `key` on the item or restaurant after the upload succeeds.
 
 Returns `503 UPLOADS_NOT_CONFIGURED` when `S3_BUCKET` and `S3_REGION` are unset.
+
+## GET /api/tables/:qrToken
+
+No auth. Resolves a table QR code to its restaurant, table and current session.
+
+```json
+{
+  "restaurant": { "id": 29, "name": "Hyderabadi Handi", "slug": "hyderabadi-handi", "timezone": "Asia/Kolkata" },
+  "table": { "id": 412, "label": "T7", "seats": 4, "status": "occupied" },
+  "session": { "id": 5108, "openedAt": "2026-08-13T13:04:11.000Z" }
+}
+```
+
+`session` is `null` when the table has no open session. A guest cannot open one; staff seat the table first. Rotating the token makes the old URL return `404`.
+
+## GET /api/sessions/:id
+
+No auth. The session with its table and restaurant.
+
+## POST /api/sessions/:sessionId/orders
+
+No auth beyond holding the session id. Requires an `Idempotency-Key` header of 8 to 80 characters. Rate limited to 40 orders per session per hour.
+
+```json
+{
+  "items": [
+    { "menuItemId": 4411, "quantity": 2, "note": "Less oil please", "modifierIds": [271, 284] }
+  ]
+}
+```
+
+Returns `201` with the created order, or `200` with the original order when the key has been seen before.
+
+**The request carries no prices.** Any key matching `price`, `paise`, `amount`, `total`, `subtotal`, `tax` or `discount`, at any depth, returns `400 PRICE_NOT_ACCEPTED`. The server reads prices from the menu inside the creation transaction and snapshots them onto the order.
+
+```json
+{
+  "id": 5104,
+  "restaurantId": 29,
+  "sessionId": 5108,
+  "tableLabel": "T7",
+  "status": "placed",
+  "subtotalPaise": 64000,
+  "taxPaise": 3200,
+  "taxRateBps": 500,
+  "totalPaise": 67200,
+  "placedAt": "2026-08-13T13:09:44.000Z",
+  "acceptedAt": null,
+  "items": [
+    {
+      "id": 12841,
+      "menuItemId": 4411,
+      "itemName": "Chicken 65",
+      "quantity": 2,
+      "unitPricePaise": 26000,
+      "note": "Less oil please",
+      "modifiers": [
+        { "modifierId": 271, "name": "Full portion", "priceDeltaPaise": 0 }
+      ]
+    }
+  ]
+}
+```
+
+`itemName` and `modifier.name` are snapshots. Renaming or repricing the menu afterwards does not rewrite this order.
+
+Failures: `404 SESSION_NOT_FOUND`, `409 SESSION_CLOSED`, `404 MENU_ITEM_NOT_FOUND` for an item outside this restaurant, `409 MENU_ITEM_UNAVAILABLE`, `400 MODIFIER_NOT_ON_ITEM`, `400 MODIFIER_SELECTION_INVALID` when a group's `minSelect`/`maxSelect` bounds are broken or the modifiers would price a line below zero.
+
+## GET /api/sessions/:sessionId/orders
+
+No auth beyond the session id. Every order on the session, oldest first.
+
+## POST /api/sessions/:sessionId/orders/:orderId/cancel
+
+No auth beyond the session id. A guest may cancel only while the order is still `placed`; once the kitchen accepts it, this returns `403`.
+
+## GET /api/sessions/:sessionId/bill
+
+No auth beyond the session id. Every billable order on the session with the tax split out.
+
+```json
+{
+  "sessionId": 5108,
+  "orders": [],
+  "subtotalPaise": 128000,
+  "taxPaise": 6400,
+  "cgstPaise": 3200,
+  "sgstPaise": 3200,
+  "totalPaise": 134400
+}
+```
+
+Cancelled and rejected orders are excluded. `cgstPaise + sgstPaise` always equals `taxPaise`; an odd paise goes to SGST.
+
+## POST /api/staff/sessions
+
+Bearer auth, owner or waiter. Opens a session on a table: `{ "tableId": 412 }`.
+
+Returns `409 SESSION_ALREADY_OPEN` if that table already has one. The database enforces this, not the application.
+
+## POST /api/staff/sessions/:id/close
+
+Bearer auth, owner or waiter.
+
+Returns `409 SESSION_HAS_LIVE_ORDERS` while any order on the session is still `placed`, `accepted`, `preparing` or `ready`. Closing frees the table.
+
+## GET /api/staff/orders
+
+Bearer auth, any role. The live board: open orders grouped by table, plus today's three numbers in the restaurant's own timezone.
+
+```json
+{
+  "tables": [
+    { "tableLabel": "T7", "orders": [] }
+  ],
+  "today": { "revenuePaise": 4820000, "orderCount": 63, "medianPrepMinutes": 21 }
+}
+```
+
+`medianPrepMinutes` is `null` when nothing has been prepared yet. Revenue counts served orders only.
+
+## POST /api/staff/orders/:id/transition
+
+Bearer auth. The role permitted depends on the transition.
+
+```json
+{ "to": "accepted", "reason": "Out of mutton" }
+```
+
+| From | To | Roles |
+|---|---|---|
+| `placed` | `accepted` | kitchen, owner |
+| `placed` | `rejected` | kitchen, owner |
+| `placed` | `cancelled` | guest, owner |
+| `accepted` | `preparing` | kitchen, owner |
+| `preparing` | `ready` | kitchen, owner |
+| `ready` | `served` | waiter, owner |
+| `accepted`, `preparing`, `ready` | `cancelled` | owner |
+
+`served`, `rejected` and `cancelled` are terminal.
+
+`reason` is required for `rejected`, and for `cancelled` when staff do it.
+
+**Moving an order to the state it is already in returns `200` and changes nothing.** Kitchen tablets are socket-driven and double taps are normal; erroring on them would make the board worse for no safety gain.
+
+A move that no edge allows returns `409`:
+
+```json
+{
+  "error": {
+    "code": "ORDER_TRANSITION_INVALID",
+    "message": "An order cannot move from placed to ready",
+    "details": { "from": "placed", "to": "ready", "allowed": ["accepted", "rejected", "cancelled"] }
+  }
+}
+```
+
+A move that is legal but not for the caller's role returns `403 FORBIDDEN`. The two are kept distinct so a client can tell "that cannot happen" from "you may not do that".
+
+## Realtime
+
+Socket.io on the same origin as the API.
+
+Staff connect with `auth: { token }` carrying the access token and join `restaurant:{id}`. Guests connect with `auth: { sessionId }` and join `session:{id}`. A socket presenting neither, or an unusable token, joins nothing and receives nothing.
+
+| Event | Room | Fired when |
+|---|---|---|
+| `order:placed` | restaurant, session | A guest places an order |
+| `order:updated` | restaurant, session | An order changes status |
+| `session:closed` | session | Staff close the session |
+
+Payloads are the same order shape the REST endpoints return. Events are emitted only after the transaction commits. Clients should refetch on reconnect rather than assume nothing was missed.

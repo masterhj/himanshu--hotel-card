@@ -115,6 +115,68 @@ The result is that a wrong-tenant id produces zero affected rows, which surfaces
 
 The specification lists `refresh_tokens` without a family column. Reuse detection needs one: revoking a single replayed token accomplishes nothing, because the attacker has already rotated it into a successor that is still valid. The family id survives rotation and gives a single key to revoke the entire chain descended from one login.
 
+## Ordering
+
+### One open session per table
+
+MySQL has no partial indexes, so the constraint is carried by a stored generated column:
+
+```sql
+open_table_id INT UNSIGNED AS (IF(closed_at IS NULL, table_id, NULL)) STORED,
+UNIQUE KEY uq_dining_sessions_open_table (open_table_id)
+```
+
+An open session stores its `table_id`; a closed one stores `NULL`. Duplicate `NULL`s do not collide in a unique index, so closed sessions stack up freely while two open sessions on one table are rejected by the database. The application never has to check first and race with itself.
+
+The cost is a MySQL restriction that is easy to trip over: a foreign key on the base column of a stored generated column cannot use `CASCADE`, `SET NULL` or `SET DEFAULT`. `dining_sessions.table_id` therefore references `dining_tables` with `ON DELETE RESTRICT`, and deleting a table that has ever been sat at returns `409 TABLE_HAS_HISTORY`. That is the better behaviour anyway — a table's dining history should not disappear because someone rearranged the floor.
+
+### The board index
+
+The obvious index for the order board is `orders(restaurant_id, status, placed_at)`, and it is the wrong shape. The board wants `status IN ('placed','accepted','preparing','ready')`, and a range predicate on the middle column stops the index supplying order for `placed_at`. Every poll would then filesort — on the one query a kitchen tablet re-runs all through service.
+
+A stored generated boolean turns the range back into an equality:
+
+```sql
+is_open TINYINT(1) AS (status IN ('placed','accepted','preparing','ready')) STORED,
+KEY idx_orders_board (restaurant_id, is_open, placed_at)
+```
+
+Equality on `restaurant_id` and `is_open`, ordering preserved on `placed_at`.
+
+### `orders.restaurant_id`
+
+`restaurant_id` is reachable from an order through `session -> table -> restaurant`, and is stored on the order anyway. The board index needs it as its leading column, and joining two tables on every board poll to recover something that never changes is worse than storing it.
+
+It is set inside the creation transaction from the session lookup and never from the request body, so the denormalization cannot be used to write an order into another tenant.
+
+### Price snapshotting
+
+The client sends `menuItemId`, `quantity`, `note` and `modifierIds`. Nothing else. A body carrying anything price-shaped is rejected outright rather than ignored, because silently dropping a field hides a client bug until the day it matters.
+
+Inside the creation transaction the service reads `price_paise` and `price_delta_paise` from the database and copies them onto `order_items` and `order_item_modifiers`, along with `item_name` and `modifier_name`. `tax_rate_bps` is copied onto the order.
+
+Every one of those copies exists so that a past bill stays reproducible from its own components. Renaming a dish, repricing it, or changing the tax rate must not silently rewrite what a guest was charged last Tuesday.
+
+Money never leaves integer paise. `price_delta_paise` is the one signed money column, and a line whose modifiers would take it below zero is rejected rather than clamped.
+
+### Transitions under a lock
+
+Every transition runs in a transaction that begins by selecting the order row `FOR UPDATE`.
+
+Without the lock, two kitchen tablets accepting the same order both read `placed`, both decide the move is legal, and both write — `accepted_at` is set twice and any side effect fires twice. With it, the second transaction blocks, then reads `accepted`, sees the target state already reached, and returns the no-op. The test for this asserts that two concurrent accepts return the same `acceptedAt`.
+
+Same-state transitions are a `200` no-op rather than a `409`. A legal edge the caller's role may not use is `403`, while an edge that does not exist is `409` with the legal set attached. Collapsing those two into one status would tell a client "impossible" when the truth is "not by you".
+
+The machine itself is a plain object of edges in `statusMachine.js`, and the test walks the full cartesian product of statuses, asserting each of the 49 pairs is either accepted or refused with `409`. The expected matrix is written out longhand in the test rather than derived from the machine, so the test cannot agree with a bug in the thing it is testing.
+
+## Realtime
+
+Events are emitted after the transaction commits, never inside it. Emitting inside means a transaction that later rolls back has already told the kitchen to start cooking.
+
+`emitToRestaurant` and `emitToSession` are no-ops until `initRealtime` has been called, so the HTTP API and its tests run without a socket server attached.
+
+Rooms are the isolation boundary. A staff socket must present a valid access token and joins only `restaurant:{id}` from its verified claims. A guest socket joins only `session:{id}`. A socket presenting neither joins nothing, which is tested by asserting silence rather than by inspecting internal state.
+
 ## Observability
 
 `requestId` middleware accepts an inbound `X-Request-Id` when the caller supplies one and generates a UUID otherwise, then echoes it on the response. Accepting the inbound value is what makes a trace continuous across a proxy or a frontend that already has a correlation id; the length cap stops an attacker writing arbitrary volume into every log line.
