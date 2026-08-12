@@ -1,3 +1,5 @@
+const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
 export function createRandom(seed) {
   let state = seed >>> 0;
 
@@ -19,6 +21,13 @@ export function createRandom(seed) {
     },
     jitter(value, spread) {
       return value + (next() - 0.5) * 2 * spread;
+    },
+    token(length) {
+      let encoded = '';
+      for (let i = 0; i < length; i += 1) {
+        encoded += BASE62[Math.floor(next() * 62)];
+      }
+      return encoded;
     },
   };
 }

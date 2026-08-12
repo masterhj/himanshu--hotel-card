@@ -1,3 +1,4 @@
+import bcrypt from 'bcrypt';
 import { pool, closePool } from '../pool.js';
 import { logger } from '../../lib/logger.js';
 import { createRandom } from './random.js';
@@ -5,10 +6,15 @@ import { cities } from './cities.js';
 import { cuisines, restaurants, pureVegRestaurants } from './restaurants.js';
 import { allergens } from './dishes.js';
 import { buildMenus, modifierGroups } from './menu.js';
+import { buildStaffRows, buildTableRows, SEED_PASSWORD } from './staff.js';
 
 const SEED = 20240915;
+const BCRYPT_COST = 12;
 
 const TABLES_IN_DELETE_ORDER = [
+  'refresh_tokens',
+  'staff_users',
+  'dining_tables',
   'menu_item_modifier_groups',
   'modifiers',
   'modifier_groups',
@@ -285,6 +291,19 @@ export async function seed() {
       allergenIdBySlug,
     );
 
+    const passwordHash = await bcrypt.hash(SEED_PASSWORD, BCRYPT_COST);
+    const staffRows = buildStaffRows(random, restaurantIdBySlug, passwordHash);
+    await connection.query(
+      'INSERT INTO staff_users (restaurant_id, name, email, password_hash, role) VALUES ?',
+      [staffRows],
+    );
+
+    const tableRows = buildTableRows(random, restaurantIdBySlug);
+    await connection.query(
+      'INSERT INTO dining_tables (restaurant_id, label, seats, qr_token) VALUES ?',
+      [tableRows],
+    );
+
     logger.info(
       {
         cuisines: cuisines.length,
@@ -294,6 +313,8 @@ export async function seed() {
         cuisineLinks: cuisineLinks.length,
         openingHours: hoursRows.length,
         ...menuCounts,
+        staffUsers: staffRows.length,
+        diningTables: tableRows.length,
       },
       'seed complete',
     );
