@@ -161,5 +161,3 @@ These are development fixtures. Do not deploy the seed to anything public.
 - [`docs/API.md`](docs/API.md) — every endpoint with auth, schemas and response shapes
 - [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) — measured before and after numbers, the exact commands, and the query plans
 - [`docs/SECURITY.md`](docs/SECURITY.md) — threat model, decisions and the residual risks
-- [`BUILD.md`](BUILD.md) — the full specification this repository is built against
-- [`CLAUDE.md`](CLAUDE.md) — working rules for anyone, human or agent, editing this codebase
