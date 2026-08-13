@@ -5,10 +5,11 @@ import { useCart } from '../../state/CartProvider';
 import { cartItemCount, cartSubtotalPaise } from '../../state/cartReducer';
 import { formatPaise } from '../../lib/money';
 import { useSessionContext } from '../table/SessionLayout';
+import AssistantPanel from '../assistant/AssistantPanel';
 import MenuList from './MenuList';
 
 export default function SessionMenuPage() {
-  const { session } = useSessionContext();
+  const { session, sessionId } = useSessionContext();
   const menu = useMenu(session.restaurant.slug);
   const { cart, dispatch } = useCart();
   const navigate = useNavigate();
@@ -27,6 +28,14 @@ export default function SessionMenuPage() {
         <div className="alert alert-secondary" role="status">
           This session has been closed, so no more orders can be placed.
         </div>
+      )}
+
+      {!session.closedAt && (
+        <AssistantPanel
+          sessionId={sessionId}
+          menu={menu.data}
+          restaurantSlug={session.restaurant.slug}
+        />
       )}
 
       <MenuList
