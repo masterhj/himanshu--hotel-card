@@ -27,10 +27,20 @@ const schema = z.object({
 
   TAX_RATE_BPS: z.coerce.number().int().min(0).max(5000).default(500),
 
+  CACHE_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')
     .transform((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean)),
+
+  OPENAI_API_KEY: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
 
   S3_BUCKET: z
     .string()
