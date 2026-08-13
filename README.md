@@ -4,6 +4,24 @@ A restaurant discovery and dine-in ordering platform. Guests browse restaurants,
 
 Two surfaces, one API: a public guest experience with no login for browsing, and an authenticated staff console with `owner`, `waiter` and `kitchen` roles.
 
+## Screenshots
+
+Discovery. Fulltext search runs over dish names as well as the restaurant, so "biryani" finds the kitchens that cook it.
+
+![Restaurant discovery with search, cuisine, price and vegetarian filters](docs/screenshots/discovery.jpg)
+
+A restaurant page, with the menu, the week's opening hours and guest reviews.
+
+![Copper Pot Kitchen with its menu, opening hours and reviews](docs/screenshots/restaurant.jpg)
+
+Ordering at a table after scanning its QR code. Modifier groups carry their own selection rules and the price updates as they are chosen.
+
+![Adding a dish with portion, add-on and kitchen note options](docs/screenshots/table-order.jpg)
+
+The staff order board, grouped by table. The buttons a member of staff sees depend on their role: this is the kitchen view, which can accept and reject but not serve.
+
+![Staff order board showing today's numbers and open tickets by table](docs/screenshots/staff-board.jpg)
+
 ## Stack
 
 | Layer | Choice |
