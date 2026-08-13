@@ -1,0 +1,75 @@
+{
+  "label": "before",
+  "recordedAt": "2026-08-13T18:57:45.725Z",
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "Darwin 25.5.0 arm64",
+    "cpu": "Apple M2",
+    "cores": 8,
+    "memoryGb": 16,
+    "connections": 50,
+    "durationSeconds": 30
+  },
+  "results": [
+    {
+      "name": "discovery",
+      "path": "/api/restaurants?limit=12",
+      "requestsPerSecond": 4659.74,
+      "latencyP50": 10,
+      "latencyP95": 13,
+      "latencyP99": 15,
+      "latencyMax": 46,
+      "non2xx": 0,
+      "errors": 0,
+      "totalRequests": 139773
+    },
+    {
+      "name": "discovery-search",
+      "path": "/api/restaurants?q=biryani&limit=12",
+      "requestsPerSecond": 4573.2,
+      "latencyP50": 10,
+      "latencyP95": 14,
+      "latencyP99": 15,
+      "latencyMax": 48,
+      "non2xx": 0,
+      "errors": 0,
+      "totalRequests": 137178
+    },
+    {
+      "name": "restaurant-detail",
+      "path": "/api/restaurants/copper-pot-kitchen",
+      "requestsPerSecond": 3485.8,
+      "latencyP50": 13,
+      "latencyP95": 18,
+      "latencyP99": 20,
+      "latencyMax": 57,
+      "non2xx": 0,
+      "errors": 0,
+      "totalRequests": 104558
+    },
+    {
+      "name": "menu",
+      "path": "/api/restaurants/copper-pot-kitchen/menu",
+      "requestsPerSecond": 2023.14,
+      "latencyP50": 24,
+      "latencyP95": 29,
+      "latencyP99": 32,
+      "latencyMax": 64,
+      "non2xx": 0,
+      "errors": 0,
+      "totalRequests": 60691
+    },
+    {
+      "name": "staff-board",
+      "path": "/api/staff/orders",
+      "requestsPerSecond": 1877.5,
+      "latencyP50": 26,
+      "latencyP95": 32,
+      "latencyP99": 35,
+      "latencyMax": 67,
+      "non2xx": 0,
+      "errors": 0,
+      "totalRequests": 56325
+    }
+  ]
+}
