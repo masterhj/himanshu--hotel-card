@@ -1,5 +1,6 @@
 import * as repository from './repository.js';
 import { AppError } from '../../lib/AppError.js';
+import { MENU_TTL_SECONDS, menuKey, readThrough } from '../../lib/cache.js';
 
 function attachModifierGroups(itemById, rows) {
   for (const row of rows) {
@@ -33,7 +34,7 @@ export async function getMenu(slug) {
     throw new AppError(404, 'RESTAURANT_NOT_FOUND', `No restaurant with slug ${slug}`);
   }
 
-  return assembleMenu(restaurantId);
+  return readThrough(menuKey(restaurantId), MENU_TTL_SECONDS, () => assembleMenu(restaurantId));
 }
 
 export async function assembleMenu(restaurantId) {

@@ -16,7 +16,10 @@ export async function listRestaurants(req, res) {
 }
 
 export async function getRestaurant(req, res) {
-  res.json(await service.getRestaurant(req.validated.params.slug));
+  const restaurant = await service.getRestaurant(req.validated.params.slug);
+
+  res.set('Cache-Control', 'public, max-age=30');
+  res.json(restaurant);
 }
 
 export async function listCuisines(_req, res) {

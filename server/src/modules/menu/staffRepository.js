@@ -37,6 +37,11 @@ export async function refreshSearchText(connection, restaurantId) {
   );
 }
 
+export async function findRestaurantSlug(restaurantId) {
+  const [rows] = await pool.query('SELECT slug FROM restaurants WHERE id = ?', [restaurantId]);
+  return rows.length ? rows[0].slug : null;
+}
+
 export async function findCategory(restaurantId, categoryId) {
   const [rows] = await pool.query(
     'SELECT id, name, sort_order FROM categories WHERE restaurant_id = ? AND id = ?',

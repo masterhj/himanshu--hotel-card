@@ -1,12 +1,19 @@
 import { withTransaction } from '../../db/pool.js';
 import * as repository from './staffRepository.js';
 import { AppError } from '../../lib/AppError.js';
+import { invalidate, menuKey, restaurantKey } from '../../lib/cache.js';
 
 function asConflict(err, code, message) {
   if (err.code === 'ER_DUP_ENTRY') {
     throw new AppError(409, code, message);
   }
   throw err;
+}
+
+async function invalidateFor(restaurantId) {
+  const slug = await repository.findRestaurantSlug(restaurantId);
+
+  await invalidate([menuKey(restaurantId), ...(slug ? [restaurantKey(slug)] : [])]);
 }
 
 async function requireCategory(restaurantId, categoryId) {
@@ -39,6 +46,8 @@ export async function createCategory(restaurantId, input) {
     repository.insertCategory(connection, restaurantId, input),
   ).catch((err) => asConflict(err, 'CATEGORY_EXISTS', 'A category with that name already exists'));
 
+  await invalidateFor(restaurantId);
+
   return { id, ...input };
 }
 
@@ -48,6 +57,8 @@ export async function updateCategory(restaurantId, categoryId, input) {
   await withTransaction((connection) =>
     repository.updateCategory(connection, restaurantId, categoryId, input),
   ).catch((err) => asConflict(err, 'CATEGORY_EXISTS', 'A category with that name already exists'));
+
+  await invalidateFor(restaurantId);
 
   return { id: categoryId, ...input };
 }
@@ -59,6 +70,8 @@ export async function deleteCategory(restaurantId, categoryId) {
     await repository.deleteCategory(connection, restaurantId, categoryId);
     await repository.refreshSearchText(connection, restaurantId);
   });
+
+  await invalidateFor(restaurantId);
 }
 
 export async function createItem(restaurantId, input) {
@@ -71,6 +84,8 @@ export async function createItem(restaurantId, input) {
     await repository.refreshSearchText(connection, restaurantId);
     return itemId;
   });
+
+  await invalidateFor(restaurantId);
 
   return repository.findItem(restaurantId, id);
 }
@@ -86,6 +101,8 @@ export async function updateItem(restaurantId, itemId, input) {
     await repository.refreshSearchText(connection, restaurantId);
   });
 
+  await invalidateFor(restaurantId);
+
   return repository.findItem(restaurantId, itemId);
 }
 
@@ -97,6 +114,8 @@ export async function setItemAvailability(restaurantId, itemId, isAvailable) {
     await repository.refreshSearchText(connection, restaurantId);
   });
 
+  await invalidateFor(restaurantId);
+
   return repository.findItem(restaurantId, itemId);
 }
 
@@ -107,6 +126,8 @@ export async function deleteItem(restaurantId, itemId) {
     await repository.softDeleteItem(connection, restaurantId, itemId);
     await repository.refreshSearchText(connection, restaurantId);
   });
+
+  await invalidateFor(restaurantId);
 }
 
 export async function listModifierGroups(restaurantId) {
@@ -121,6 +142,8 @@ export async function createModifierGroup(restaurantId, input) {
   }).catch((err) =>
     asConflict(err, 'MODIFIER_GROUP_EXISTS', 'A modifier group with that name already exists'),
   );
+
+  await invalidateFor(restaurantId);
 
   return { id, ...input };
 }
@@ -140,6 +163,8 @@ export async function updateModifierGroup(restaurantId, groupId, input) {
     throw new AppError(404, 'MODIFIER_GROUP_NOT_FOUND', `No modifier group ${groupId} here`);
   }
 
+  await invalidateFor(restaurantId);
+
   return { id: groupId, ...input };
 }
 
@@ -151,4 +176,6 @@ export async function deleteModifierGroup(restaurantId, groupId) {
   if (affected === 0) {
     throw new AppError(404, 'MODIFIER_GROUP_NOT_FOUND', `No modifier group ${groupId} here`);
   }
+
+  await invalidateFor(restaurantId);
 }

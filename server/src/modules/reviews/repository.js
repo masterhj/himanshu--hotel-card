@@ -39,15 +39,21 @@ export async function findByRestaurant(restaurantId, { limit, before }) {
 
 export async function findSession(sessionId) {
   const [rows] = await pool.query(
-    `SELECT s.id, s.closed_at, t.restaurant_id
+    `SELECT s.id, s.closed_at, t.restaurant_id, r.slug
        FROM dining_sessions s
        JOIN dining_tables t ON t.id = s.table_id
+       JOIN restaurants r ON r.id = t.restaurant_id
       WHERE s.id = ?`,
     [sessionId],
   );
 
   return rows.length
-    ? { id: rows[0].id, closedAt: rows[0].closed_at, restaurantId: rows[0].restaurant_id }
+    ? {
+        id: rows[0].id,
+        closedAt: rows[0].closed_at,
+        restaurantId: rows[0].restaurant_id,
+        slug: rows[0].slug,
+      }
     : null;
 }
 

@@ -1,6 +1,7 @@
 import { withTransaction } from '../../db/pool.js';
 import * as repository from './repository.js';
 import { AppError } from '../../lib/AppError.js';
+import { invalidate, restaurantKey } from '../../lib/cache.js';
 
 export async function listForRestaurant(slug, { limit, before }) {
   const restaurantId = await repository.findRestaurantIdBySlug(slug);
@@ -42,6 +43,8 @@ export async function createReview(sessionId, { rating, body }) {
     }
     throw err;
   });
+
+  await invalidate([restaurantKey(session.slug)]);
 
   return { id, rating, body };
 }
