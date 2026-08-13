@@ -9,6 +9,7 @@ Two surfaces, one API: a public guest experience with no login for browsing, and
 | Layer | Choice |
 |---|---|
 | Web frontend | React 19, Vite, TypeScript, Bootstrap 5 with a custom SCSS theme |
+| Guest mobile app | Expo SDK 57, React Native, React Navigation, standalone dependency tree |
 | Client state | Context and `useReducer` for the cart, TanStack Query for server state |
 | Realtime | Socket.io, staff scoped to their restaurant and guests to their table |
 | Backend | Node.js 20, Express 5, JavaScript |
@@ -21,7 +22,7 @@ Two surfaces, one API: a public guest experience with no login for browsing, and
 | Local infra | Docker Compose (MySQL + Redis) |
 | CI | GitHub Actions |
 
-The AI menu assistant and the Expo guest app land in later milestones.
+The AI menu assistant is optional: without an `OPENAI_API_KEY` the endpoint returns `503` and the web client hides it.
 
 ## Prerequisites
 
@@ -88,6 +89,20 @@ MySQL runs with `--innodb-ft-min-token-size=2` so that short search tokens are i
 | `S3_REGION` | — | Optional; required alongside `S3_BUCKET` |
 
 Every variable is validated by zod at boot. The process exits with a field-level report rather than starting in a broken state.
+
+## Guest mobile app
+
+`mobile/` is a standalone Expo app with its own `package.json`, its own lockfile and its own dependency tree. It is deliberately **not** an npm workspace and shares no code with `web/`; see `docs/ARCHITECTURE.md` for why.
+
+```
+cd mobile
+npm install
+npm start
+```
+
+Scan the QR code with Expo Go. The app finds the API automatically from the Expo dev server's host, so a phone on the same network reaches your machine without configuration. Override it with `EXPO_PUBLIC_API_URL` if the API is somewhere else.
+
+Four screens: scan a table code, browse the menu, review the cart, track orders. The scan screen also accepts a typed code, which is how you use it on a simulator with no camera.
 
 ## Staff accounts
 

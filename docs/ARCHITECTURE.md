@@ -233,6 +233,32 @@ Tool rounds are capped at two. Without a cap a model that keeps calling `search_
 
 The endpoint returns `503` when `OPENAI_API_KEY` is unset and the UI hides the assistant entirely. There is no canned-response fallback, because a fake assistant that answers menu questions from a template is worse than no assistant: it looks like it knows things it does not.
 
+## The mobile app is a separate program
+
+`mobile/` has its own `package.json`, its own lockfile, its own `node_modules` and its own TypeScript config. It is not listed in the root `workspaces`, so `npm install` at the root does not touch it and `npm test` at the root does not run it. It talks to the same REST API as everything else and shares no code.
+
+**The cart reducer is duplicated on purpose.** `mobile/src/state/cartReducer.ts` is a copy of `web/src/state/cartReducer.ts`, and so is its test.
+
+Sharing it is the obvious instinct and it is the wrong trade here. A shared package means a workspace, a build step for the shared code, a resolver that Metro and Vite both understand, and a version of that package that must be published or linked before either app can install. That is a permanent tax on every build, paid so that roughly two hundred lines of pure logic exist once instead of twice.
+
+The duplication has a real cost: the two copies can drift. That cost is paid down by copying the test as well and running it in CI in a separate job. If someone changes the merge rule in one copy and not the other, twenty-four assertions fail in the app they forgot. Drift is possible but it is not silent, which is the property that actually matters.
+
+The rule that makes this safe is that the duplicated module is pure. It imports nothing but its own types, touches no DOM, no storage and no network. If it needed a platform API, two copies would be two implementations and the argument would collapse.
+
+`money.ts` is duplicated for the same reason and under the same rule.
+
+### API discovery
+
+The app resolves the API from the Expo dev server's own host, taken from `Constants.expoConfig.hostUri`. A phone running Expo Go is already talking to that machine, so the API is at the same address on port 4000, and a developer does not have to find their LAN IP and paste it into a config file. `EXPO_PUBLIC_API_URL` overrides it when the API is somewhere else.
+
+`localhost` is not a useful default on a physical device, which is the failure this avoids.
+
+### Order tracking polls
+
+The web client gets order updates over Socket.io. The mobile app polls every ten seconds and on pull-to-refresh instead.
+
+A guest watching one order for a few minutes is not a case where the socket's latency advantage matters much, and polling avoids carrying a socket client, its reconnection behaviour and its background-state handling into the app for one screen. This is a deliberate difference between the two clients, not an oversight.
+
 ## Observability
 
 `requestId` middleware accepts an inbound `X-Request-Id` when the caller supplies one and generates a UUID otherwise, then echoes it on the response. Accepting the inbound value is what makes a trace continuous across a proxy or a frontend that already has a correlation id; the length cap stops an attacker writing arbitrary volume into every log line.
