@@ -9,6 +9,8 @@ import { buildMenus, modifierGroups } from './menu.js';
 import { buildStaffRows, buildTableRows, SEED_PASSWORD } from './staff.js';
 import { buildHistory } from './orders.js';
 import { env } from '../../config/env.js';
+import { clearReadCaches } from '../../lib/cache.js';
+import { closeRedis } from '../../lib/redis.js';
 
 const SEED = 20240915;
 const BCRYPT_COST = 12;
@@ -501,6 +503,7 @@ export async function seed() {
       taxRateBps: env.TAX_RATE_BPS,
     });
     const historyCounts = await insertHistory(connection, history);
+    const clearedCacheKeys = await clearReadCaches();
 
     logger.info(
       {
@@ -514,6 +517,7 @@ export async function seed() {
         staffUsers: staffRows.length,
         diningTables: tableRows.length,
         ...historyCounts,
+        clearedCacheKeys,
       },
       'seed complete',
     );
@@ -524,10 +528,10 @@ export async function seed() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   seed()
-    .then(closePool)
+    .then(() => Promise.all([closePool(), closeRedis()]))
     .catch(async (err) => {
       logger.error({ err }, 'seed failed');
-      await closePool();
+      await Promise.all([closePool(), closeRedis()]);
       process.exit(1);
     });
 }

@@ -129,6 +129,29 @@ function timestampsFor(random, placedAt, status, lines) {
   return { acceptedAt, preparingAt, readyAt, servedAt, cancelledAt: null };
 }
 
+const OPEN_STATUSES = ['placed', 'accepted', 'preparing', 'ready'];
+
+function openTimestamps(random, placedAt, status) {
+  const stamps = {
+    acceptedAt: null,
+    preparingAt: null,
+    readyAt: null,
+    servedAt: null,
+    cancelledAt: null,
+  };
+
+  const reached = OPEN_STATUSES.indexOf(status);
+  if (reached >= 1) stamps.acceptedAt = new Date(placedAt.getTime() + random.int(1, 4) * MINUTE_MS);
+  if (reached >= 2) {
+    stamps.preparingAt = new Date(stamps.acceptedAt.getTime() + random.int(1, 3) * MINUTE_MS);
+  }
+  if (reached >= 3) {
+    stamps.readyAt = new Date(stamps.preparingAt.getTime() + random.int(8, 25) * MINUTE_MS);
+  }
+
+  return stamps;
+}
+
 export function buildHistory(random, context) {
   const { restaurantIds, tablesByRestaurant, itemsByRestaurant, modifierOptionsByItem, taxRateBps } = context;
 
@@ -207,13 +230,29 @@ export function buildHistory(random, context) {
     if (openTables.has(table.id)) continue;
     openTables.add(table.id);
 
-    sessions.push({
-      key: `open-${table.id}`,
-      tableId: table.id,
-      restaurantId,
-      openedAt: new Date(Date.now() - random.int(10, 90) * MINUTE_MS),
-      closedAt: null,
-    });
+    const sessionKey = `open-${table.id}`;
+    const openedAt = new Date(Date.now() - random.int(10, 90) * MINUTE_MS);
+
+    sessions.push({ key: sessionKey, tableId: table.id, restaurantId, openedAt, closedAt: null });
+
+    for (let n = 0; n < random.int(1, 3); n += 1) {
+      const lines = buildLines(random, itemsByRestaurant.get(restaurantId), modifierOptionsByItem);
+      const status = random.pick(OPEN_STATUSES);
+      const placedAt = new Date(openedAt.getTime() + random.int(2, 20) * MINUTE_MS);
+
+      orders.push({
+        key: `seed-open-${orders.length}`,
+        sessionKey,
+        restaurantId,
+        status,
+        placedAt,
+        ...openTimestamps(random, placedAt, status),
+        cancellationReason: null,
+        ...totalsFor(lines, taxRateBps),
+        taxRateBps,
+        lines,
+      });
+    }
   }
 
   return { sessions, orders, reviews, openTableIds: [...openTables] };
