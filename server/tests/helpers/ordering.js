@@ -49,7 +49,6 @@ export function placeOrder(app, sessionId, items, key = idempotencyKey()) {
     .set('Idempotency-Key', key)
     .send({ items });
 }
-
 export function transition(app, session, orderId, to, reason) {
   return request(app)
     .post(`/api/staff/orders/${orderId}/transition`)

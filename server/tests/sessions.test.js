@@ -130,7 +130,6 @@ describe('closing a session', () => {
     for (const to of ['accepted', 'preparing', 'ready', 'served']) {
       await transition(app, owner, order.body.id, to);
     }
-
     const response = await request(app)
       .post(`/api/staff/sessions/${session.id}/close`)
       .set(bearer(owner));
