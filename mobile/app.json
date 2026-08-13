@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Restaurant Controller",
+    "slug": "restaurant-controller",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#fbf8f3"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.restaurantcontroller.guest",
+      "infoPlist": {
+        "NSCameraUsageDescription": "The camera is used to scan the QR code on your table."
+      }
+    },
+    "android": {
+      "package": "com.restaurantcontroller.guest",
+      "permissions": ["CAMERA"]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "The camera is used to scan the QR code on your table."
+        }
+      ]
+    ]
+  }
+}
