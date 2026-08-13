@@ -205,6 +205,34 @@ Socket events invalidate TanStack Query caches rather than patching state direct
 
 The staff board also polls every 30 seconds. That is deliberate belt and braces: sockets carry the fast path, and the poll means a board left open behind a flaky proxy still converges.
 
+## Caching
+
+Two read-through caches, both in Redis with a 300 second TTL: `menu:v1:{restaurantId}` and `restaurant:v1:{slug}`. `docs/BENCHMARKS.md` has the measured effect.
+
+**Invalidation happens after the transaction commits, never before.** Invalidating first opens a window where a concurrent read repopulates the cache from the pre-commit state, and that stale entry then survives until the TTL expires — the write appears to have silently failed for five minutes. Deleting after the commit can only ever leave a brief miss, which costs one database read.
+
+TTL is the safety net, not the mechanism. Every menu write deletes both keys explicitly, so a correct system never serves stale data for 300 seconds; the TTL exists to bound the damage if an invalidation is ever missed.
+
+**The cache fails open, unlike the rate limiter.** A Redis outage degrades reads to the database and logs a warning. The rate limiter deliberately fails closed instead, because a silently disabled brute-force protection is worse than a visible outage, while a silently bypassed cache is merely slower.
+
+**`isOpenNow` is deliberately outside the cache.** The cached restaurant record holds the opening hours; whether the restaurant is open right now is computed on every request from those hours and the restaurant's timezone. Caching a time-dependent boolean for five minutes would show a closed restaurant as open, which is exactly the kind of thing a guest notices and a cache is not supposed to change.
+
+**Staff read the menu uncached.** `GET /api/staff/menu` calls the assembler directly. Staff are the people who just made the edit, so serving them a cached copy is the one case where a stale menu is guaranteed to be noticed.
+
+Nothing caches a miss. A 404 propagates out of the loader before anything is written, so an unknown slug cannot be poisoned into the cache.
+
+## AI assistant
+
+The model is given the restaurant's own available menu, in a compact one-line-per-dish form, and two tools. Everything it can act on is constrained to that injected menu.
+
+**The model cannot mutate the cart.** `add_to_cart` returns a *proposal*. The guest taps a chip, which runs the same local cart add as tapping Add on the menu, and the resulting order is priced and validated by the ordering transaction like any other. This means a proposal built against a menu that has since changed fails at order time in exactly the way a stale manual add does — there is no second, weaker validation path that exists only for the assistant.
+
+Tool arguments are validated against the live menu before a proposal is emitted: unknown dish, unavailable dish, a modifier the dish does not offer, or a selection that breaks a group's bounds are all refused. The refusal goes back to the model as a tool result rather than to the guest as an error, so the model can correct itself in the same turn.
+
+Tool rounds are capped at two. Without a cap a model that keeps calling `search_menu` would loop until the request times out.
+
+The endpoint returns `503` when `OPENAI_API_KEY` is unset and the UI hides the assistant entirely. There is no canned-response fallback, because a fake assistant that answers menu questions from a template is worse than no assistant: it looks like it knows things it does not.
+
 ## Observability
 
 `requestId` middleware accepts an inbound `X-Request-Id` when the caller supplies one and generates a UUID otherwise, then echoes it on the response. Accepting the inbound value is what makes a trace continuous across a proxy or a frontend that already has a correlation id; the length cap stops an attacker writing arbitrary volume into every log line.

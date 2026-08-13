@@ -509,3 +509,53 @@ Staff connect with `auth: { token }` carrying the access token and join `restaur
 | `session:closed` | session | Staff close the session |
 
 Payloads are the same order shape the REST endpoints return. Events are emitted only after the transaction commits. Clients should refetch on reconnect rather than assume nothing was missed.
+
+## GET /api/sessions/:sessionId/assistant
+
+No auth beyond the session id. Returns whether the assistant is configured and the recent turns.
+
+```json
+{
+  "available": true,
+  "data": [
+    { "role": "user", "content": "something not too spicy" },
+    { "role": "assistant", "content": "The dal makhani is mild..." }
+  ]
+}
+```
+
+`available` is `false` when `OPENAI_API_KEY` is unset. Clients must hide the assistant entirely in that case rather than showing a broken input.
+
+## POST /api/sessions/:sessionId/assistant
+
+No auth beyond the session id. Rate limited to 20 messages per session per hour. Returns `503 ASSISTANT_UNAVAILABLE` when no API key is configured; there is no fallback that imitates the model.
+
+```json
+{ "message": "something not too spicy, no dairy" }
+```
+
+Responds with `text/event-stream`. Each frame is one `data:` line holding a JSON object.
+
+| `type` | Payload | Meaning |
+|---|---|---|
+| `token` | `value` | A fragment of the answer, append it |
+| `proposal` | `proposal` | A suggested cart addition, render as a chip |
+| `done` | — | The turn is finished |
+| `error` | `code`, `message` | The turn failed; the stream still ends cleanly |
+
+```
+data: {"type":"token","value":"The dal makhani"}
+
+data: {"type":"proposal","proposal":{"menuItemId":4411,"name":"Dal Makhani","quantity":1,"isVeg":true,"unitPricePaise":19000,"totalPaise":19000,"modifiers":[]}}
+
+data: {"type":"done"}
+```
+
+**A proposal changes nothing.** The model cannot mutate the cart. The guest taps the chip, which runs the same local add as any other menu item, and the order is validated and priced by `POST /api/sessions/:sessionId/orders` exactly as usual. A stale proposal therefore fails at order time in exactly the way a stale manual add does.
+
+The model is given the restaurant's available menu with ids, prices in paise, diet, spice level, allergens and modifier groups, plus the last 10 turns of the conversation. It has two tools:
+
+- `search_menu(query, vegOnly?, maxSpiceLevel?, excludeAllergens?)` filters that menu server-side and returns at most 8 matches.
+- `add_to_cart(menuItemId, quantity, modifierIds?)` validates the choice against the live menu and emits a proposal. An unknown dish, an unavailable dish, a modifier the dish does not offer, or a broken `minSelect`/`maxSelect` bound is refused and reported back to the model rather than shown to the guest.
+
+Turns are persisted to `assistant_messages` and scoped to the session.

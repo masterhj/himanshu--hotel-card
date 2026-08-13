@@ -82,6 +82,8 @@ MySQL runs with `--innodb-ft-min-token-size=2` so that short search tokens are i
 | `REFRESH_TOKEN_TTL_DAYS` | `7` | Refresh cookie lifetime |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origin allowlist |
 | `TAX_RATE_BPS` | `500` | Tax in basis points, snapshotted onto each order |
+| `CACHE_ENABLED` | `true` | Set `false` to bypass the Redis read caches, used for the benchmark baseline |
+| `OPENAI_API_KEY` | — | Optional; without it the menu assistant returns `503` and the UI hides it |
 | `S3_BUCKET` | — | Optional; uploads return `503` when unset |
 | `S3_REGION` | — | Optional; required alongside `S3_BUCKET` |
 
@@ -123,5 +125,8 @@ These are development fixtures. Do not deploy the seed to anything public.
 ## Documentation
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layering, schema decisions and the reasoning behind the non-obvious ones
+- [`docs/API.md`](docs/API.md) — every endpoint with auth, schemas and response shapes
+- [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) — measured before and after numbers, the exact commands, and the query plans
+- [`docs/SECURITY.md`](docs/SECURITY.md) — threat model, decisions and the residual risks
 - [`BUILD.md`](BUILD.md) — the full specification this repository is built against
 - [`CLAUDE.md`](CLAUDE.md) — working rules for anyone, human or agent, editing this codebase

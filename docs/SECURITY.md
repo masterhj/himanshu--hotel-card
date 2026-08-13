@@ -62,7 +62,7 @@ Fixed-window counters in Redis. Auth endpoints are limited to 10 requests per IP
 
 The limiter fails closed: if Redis is unreachable the request errors rather than passing through unlimited. For an auth endpoint an outage that silently disables brute-force protection is worse than an outage that is visible, and `/health` reports Redis separately so the cause is not a mystery.
 
-Order creation is limited to 40 orders per session per hour. The assistant limit arrives with that feature.
+Order creation is limited to 40 orders per session per hour, and the assistant to 20 messages per session per hour. The assistant limit is a cost control as much as an abuse control: every message spends tokens against the operator's API key.
 
 ## The guest surface
 
@@ -98,6 +98,20 @@ Object keys are generated server-side as `{purpose}/{restaurantId}/{uuid}.{ext}`
 The bucket is private. Reads go through the application rather than public object URLs.
 
 When `S3_BUCKET` and `S3_REGION` are unset the endpoint returns `503 UPLOADS_NOT_CONFIGURED`. The application runs fully without object storage.
+
+## The AI assistant
+
+Guest messages are untrusted text that reaches a language model. The model is treated as an untrusted caller in return.
+
+**Nothing the model emits can change state.** Its only write-shaped tool, `add_to_cart`, returns a proposal that the guest must tap. The tap runs the ordinary cart path and the order is then priced and validated by the ordering transaction, which reads prices from the database and ignores anything the client sends. A prompt injection that convinces the model to offer a dish at one rupee produces a chip that, when tapped, is priced correctly by the server.
+
+Tool arguments are validated against the live menu before a proposal exists, so the model cannot propose a dish from another restaurant, an unavailable dish, or a modifier combination the item does not offer.
+
+The model is only ever given the menu of the restaurant the session belongs to, plus that session's own last ten turns. It has no access to other tables, other restaurants, order history, or staff data.
+
+`OPENAI_API_KEY` is server-side only and never reaches the client. With no key the endpoint returns `503` and the UI hides the assistant.
+
+Residual risks, stated plainly: a guest can make the model say something wrong or embarrassing about the food, and the allergen disclaimer is a mitigation rather than a guarantee. Allergen data is kitchen-entered and best-effort; the disclaimer appears in the system prompt and beside the assistant input, but a guest with a severe allergy who trusts a chatbot over staff is a real risk that this design reduces and does not eliminate.
 
 ## Error handling
 
