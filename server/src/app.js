@@ -2,6 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import compression from 'compression';
 import { env } from './config/env.js';
 import { requestId } from './middleware/requestId.js';
 import { requestLog } from './middleware/requestLog.js';
@@ -16,6 +17,7 @@ import { uploadRoutes } from './modules/uploads/routes.js';
 import { guestSessionRoutes, staffOrderRoutes } from './modules/orders/routes.js';
 import { sessionRoutes, staffSessionRoutes, tableTokenRoutes } from './modules/sessions/routes.js';
 import { restaurantReviewRoutes, sessionReviewRoutes } from './modules/reviews/routes.js';
+import { assistantRoutes } from './modules/assistant/routes.js';
 
 export function createApp() {
   const app = express();
@@ -23,6 +25,7 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(helmet());
+  app.use(compression());
   app.use(cors({ origin: env.CORS_ORIGINS, credentials: true }));
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser());
@@ -37,6 +40,7 @@ export function createApp() {
   app.use('/api/cuisines', cuisineRoutes);
   app.use('/api/tables', tableTokenRoutes);
   app.use('/api/sessions/:sessionId/review', sessionReviewRoutes);
+  app.use('/api/sessions/:sessionId/assistant', assistantRoutes);
   app.use('/api/sessions/:sessionId', guestSessionRoutes);
   app.use('/api/sessions', sessionRoutes);
   app.use('/api/staff/menu', staffMenuRoutes);
